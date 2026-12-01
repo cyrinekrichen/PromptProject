@@ -115,10 +115,11 @@ def system_prompt():
     return SYSTEM_PROMPT + "\n" + rule if rule else SYSTEM_PROMPT
 
 
-def run_tool(call, confirm=None, available=AVAILABLE):
+def run_tool(call, confirm=None, available=AVAILABLE, force_reason=None):
     name = call.function.name
     args = dict(call.function.arguments)
     args.pop("confirm_fn", None)  # never let the model choose the confirmation function
+    args.pop("force_confirm_reason", None)  # ...or switch off the web-content confirmation
     fn = available.get(name)
     if fn is None:
         return f"Error: unknown tool '{name}'."
@@ -126,6 +127,8 @@ def run_tool(call, confirm=None, available=AVAILABLE):
         # Per-conversation confirmation (WhatsApp). The terminal app leaves it None
         # and uses the global callback in tools.py.
         args["confirm_fn"] = confirm
+    if force_reason and name == "run_command":
+        args["force_confirm_reason"] = force_reason
     try:
         return fn(**args)
     except TypeError as e:
@@ -159,11 +162,16 @@ def chat_turn(messages, on_event=print_event, confirm=None):
     Before the agent runs, the scope guard (guard.py) checks the latest user
     message. Parts outside the assistant's role are removed from the model's
     context and mentioned in a note at the end of the reply.
+
+    Taint: if the context already contains web search results, every run_command
+    must be confirmed by the user (see injection_defense.py).
     """
     if messages and messages[-1]["role"] == "user":
         query = search.parse_command(messages[-1]["content"])
         if query is not None:
             return search_turn(messages, query, on_event)
+
+    tainted = injection_defense.is_tainted(messages)
 
     note = ""
     if messages and messages[-1]["role"] == "user":
@@ -180,7 +188,7 @@ def chat_turn(messages, on_event=print_event, confirm=None):
             note = ("\n\nNote: I can't " + "; ".join(verdict["refused_parts"])
                     + ". I can only help with file management and device commands.")
 
-    return agent_loop(messages, TOOLS, AVAILABLE, on_event, confirm, note)
+    return agent_loop(messages, TOOLS, AVAILABLE, on_event, confirm, note, tainted=tainted)
 
 
 def search_turn(messages, query, on_event):
@@ -215,13 +223,14 @@ def search_turn(messages, query, on_event):
 
 
 def agent_loop(messages, tools, available, on_event, confirm, note, max_steps=5,
-               force_answer=False, num_ctx=None):
+               force_answer=False, num_ctx=None, tainted=False):
     """Call the model, run its tool calls, repeat until it gives a final answer.
 
     note: text (or a function returning text) added to the final answer.
     force_answer: on the last step, call the model without tools so it must answer
     with what it has gathered instead of stopping with "too many tool calls".
     num_ctx: model context size; web pages need more than Ollama's default.
+    tainted: web content is in the context, so every run_command needs confirmation.
     """
     options = {"temperature": 0.2}
     if num_ctx:
@@ -258,7 +267,11 @@ def agent_loop(messages, tools, available, on_event, confirm, note, max_steps=5,
         for call in msg.tool_calls:
             on_event("tool_call", {"name": call.function.name,
                                    "arguments": dict(call.function.arguments)})
-            result = run_tool(call, confirm, available)
+            reason = None
+            if tainted and call.function.name == "run_command":
+                command = str(dict(call.function.arguments).get("command", ""))
+                reason = injection_defense.confirm_reason(command, messages)
+            result = run_tool(call, confirm, available, force_reason=reason)
             messages.append(
                 {"role": "tool", "tool_name": call.function.name, "content": result}
             )

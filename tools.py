@@ -31,15 +31,21 @@ def set_confirm_callback(fn):
     confirm = fn
 
 
-def run_command(command: str, confirm_fn=None) -> str:
+def run_command(command: str, confirm_fn=None, force_confirm_reason=None) -> str:
     """Run a PowerShell command and return its output.
 
     confirm_fn: optional per-call confirmation function (used by the WhatsApp bot,
     where each conversation has its own). Defaults to the global `confirm`.
+    force_confirm_reason: set by the agent loop (never by the model) when web content
+    is in the context: the user must confirm even a normally safe command, and the
+    reason is shown above the command in the same confirmation dialog.
     """
     if BLOCKED.search(command):
         return "Error: this command is blocked for safety."
-    if RISKY.search(command):
+    if force_confirm_reason:
+        if not (confirm_fn or confirm)(f"⚠ {force_confirm_reason}.\n\n{command}"):
+            return "Command cancelled by the user."
+    elif RISKY.search(command):
         if not (confirm_fn or confirm)(command):
             return "Command cancelled by the user."
     try:
