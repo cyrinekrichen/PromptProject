@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-01: Project cleanup
+
+- Unit tests moved to `tests/` (`python -m unittest discover tests -v`).
+- `test.py` renamed `check_ollama.py` (it checks the Ollama setup; it is not a unit test).
+- The old `test_tools.py` (it imported `list_directory`, which no longer exists) is replaced by
+  `tests/test_tools.py`, which tests the blocklist, confirmations and output handling offline.
+- **Fix:** the blocklist never matched `format c:` or `Remove-Item -Recurse C:\`, because the
+  pattern ended with a word boundary that can't follow `:` or `\`. Both are now blocked.
+
 ## 2026-12-01: Prompt injection defense for `/search`
 
 - **New `injection_defense.py`** (shared by the terminal app and the WhatsApp bot, no UI code):

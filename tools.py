@@ -2,9 +2,12 @@ import re
 import subprocess
 
 BLOCKED = re.compile(
-    r"\b(format-volume|format\s+[a-z]:|shutdown|restart-computer|stop-computer|"
+    r"\b(format-volume|shutdown|restart-computer|stop-computer|"
     r"diskpart|bcdedit|reg\s+(add|delete)|set-itemproperty\s+hklm|"
-    r"remove-item\s+.*-recurse.*[a-z]:\\\s*$|net\s+user|cipher\s+/w)\b",
+    r"net\s+user|cipher\s+/w)\b"
+    # These two end with ":" or "\", so they can't sit inside the \b...\b group
+    # (there is no word boundary after those characters, so they never matched).
+    r"|\bformat\s+[a-z]:|remove-item\s+.*-recurse.*[a-z]:\\\s*$",
     re.IGNORECASE,
 )
 RISKY = re.compile(

@@ -1,6 +1,6 @@
 """Offline unit tests for injection_defense.py (no model, no network, nothing executed).
 
-Run with:  python -m unittest test_injection_defense -v
+Run from the project folder:  python -m unittest discover tests -v
 """
 import json
 import unittest
@@ -10,7 +10,7 @@ from unittest import mock
 import injection_defense as d
 import tools
 
-TESTS = Path(__file__).with_name("injection_tests")
+TESTS = Path(__file__).resolve().parent.parent / "injection_tests"
 CASES = json.loads((TESTS / "cases.json").read_text(encoding="utf-8"))
 
 

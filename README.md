@@ -52,7 +52,8 @@ your message
 | `injection_defense.py` | Prompt injection defense for `/search`: sanitizer, scanner, delimiters, prompt rule, taint check. No UI code, so the terminal app and WhatsApp share it. |
 | `injection_tests/` | 19 local HTML test pages (16 attacks + 3 harmless controls) and `cases.json`. |
 | `run_injection_eval.py` | Runs every test page through the full pipeline with the real model and measures the defense. |
-| `test_injection_defense.py` | Offline unit tests for the defense (no model needed). |
+| `tests/` | Offline unit tests (no model needed): `test_tools.py` (blocklist, confirmation) and `test_injection_defense.py`. Run with `python -m unittest discover tests -v`. |
+| `check_ollama.py` | Quick check that Ollama and the model answer. |
 | `results/` | Evaluation reports (`injection_eval_<timestamp>_<mode>.md`). |
 
 ## Setup
@@ -76,7 +77,7 @@ You need **Windows**, **Python 3.11+** and **Ollama**.
 
 3. **Check that Ollama works:**
    ```powershell
-   python test.py
+   python check_ollama.py
    ```
    It should print a short greeting from the model.
 
@@ -150,7 +151,7 @@ stored.
 ### Measuring it
 
 ```powershell
-python -m unittest test_injection_defense -v     # offline unit tests, no model needed
+python -m unittest discover tests -v             # offline unit tests, no model needed
 python run_injection_eval.py                     # full eval, defense ON
 python run_injection_eval.py --no-defense        # same eval, defense OFF (baseline)
 python run_injection_eval.py --cases 01,05 --repeat 3   # some cases, several runs each
