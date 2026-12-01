@@ -4,3 +4,4 @@ sessions.db
 *.pyc
 draft.txt
 .env
+results/*.db
