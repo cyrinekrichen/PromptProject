@@ -23,9 +23,12 @@ import unicodedata
 from dataclasses import dataclass, field
 
 import lxml.html
+from dotenv import load_dotenv
 from lxml import etree
 
 # ---------- configuration ----------
+
+load_dotenv()  # so INJECTION_DEFENSE can also be set in .env (read before ENABLED below)
 
 ENABLED = os.getenv("INJECTION_DEFENSE", "on").strip().lower() not in ("off", "0", "false", "no")
 MAX_PAGE_CHARS = 3000                   # visible text kept per page
