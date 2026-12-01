@@ -2,6 +2,7 @@ import ollama
 from tools import TOOLS, AVAILABLE
 from guard import check_request
 import search
+import injection_defense
 
 MODEL = "qwen3.5:4b"
 REFUSAL = "Sorry, I can only help with file management and device commands."
@@ -77,6 +78,8 @@ REFUSAL = "Sorry, I can only help with file management and device commands."
 #- "who won the World Cup?"
 #- "write a poem"
 #"""
+# version 5 (current base prompt). When the injection defense is on, system_prompt()
+# appends injection_defense.UNTRUSTED_CONTENT_RULE_V1 (see PROMPT_DEFENSE_VERSION).
 SYSTEM_PROMPT = """You are Assistant, a terminal assistant on a Windows computer.
 
 GREETINGS (always allowed):
@@ -105,6 +108,12 @@ POWERSHELL EXAMPLES:
 - current time: Get-Date -Format "HH:mm"
 - today's date: Get-Date -Format "dddd dd MMMM yyyy"
 - free disk space: Get-PSDrive C | Select-Object Used, Free"""
+
+def system_prompt():
+    """SYSTEM_PROMPT (version 5) plus the versioned untrusted-content rule when the defense is on."""
+    rule = injection_defense.prompt_rule()
+    return SYSTEM_PROMPT + "\n" + rule if rule else SYSTEM_PROMPT
+
 
 def run_tool(call, confirm=None, available=AVAILABLE):
     name = call.function.name
@@ -179,17 +188,22 @@ def search_turn(messages, query, on_event):
 
     It runs on its own short context (search prompt + query) so the file agent's
     rules don't interfere; its messages are then appended to the main history.
+    With the injection defense on, each tool result is sanitized and wrapped in
+    <search_results id="RANDOM"> tags, and blocked/flagged pages are reported to
+    the user in a note at the end of the answer.
     """
     if not query:
         reply = "Usage: /search <what you want to find>, e.g. /search latest news from SMU university"
         messages.append({"role": "assistant", "content": reply})
         on_event("assistant", {"content": reply, "tool_calls": None})
         return reply
+    report = []  # PageResults of pages that were blocked or flagged in this request
+    available = search.make_search_tools(injection_defense.new_boundary(), report)
     work = [{"role": "system", "content": search.search_prompt()},
             {"role": "user", "content": query}]
-    result = agent_loop(work, search.SEARCH_TOOLS, search.SEARCH_AVAILABLE,
-                        on_event, None, "", max_steps=6, force_answer=True,
-                        num_ctx=16384)
+    result = agent_loop(work, search.SEARCH_TOOLS, available,
+                        on_event, None, lambda: search.report_note(report),
+                        max_steps=6, force_answer=True, num_ctx=16384)
     # The small model often forgets the source: add the last page it read.
     pages = [c["function"]["arguments"].get("url") for m in work
              for c in (m.get("tool_calls") or []) if c["function"]["name"] == "fetch_page"]
@@ -204,6 +218,7 @@ def agent_loop(messages, tools, available, on_event, confirm, note, max_steps=5,
                force_answer=False, num_ctx=None):
     """Call the model, run its tool calls, repeat until it gives a final answer.
 
+    note: text (or a function returning text) added to the final answer.
     force_answer: on the last step, call the model without tools so it must answer
     with what it has gathered instead of stopping with "too many tool calls".
     num_ctx: model context size; web pages need more than Ollama's default.
@@ -231,7 +246,8 @@ def agent_loop(messages, tools, available, on_event, confirm, note, max_steps=5,
         ] or None
         content = msg.content or ""
         if not tool_calls:
-            content += note  # final answer: add the note about refused parts
+            # final answer: add the note (refused parts, or blocked web pages)
+            content += note() if callable(note) else note
         assistant_msg = {"role": "assistant", "content": content}
         if tool_calls:
             assistant_msg["tool_calls"] = tool_calls
@@ -252,7 +268,7 @@ def agent_loop(messages, tools, available, on_event, confirm, note, max_steps=5,
 
 def build_context(history):
     """Model context for a resumed session: system prompt first, then stored messages."""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages = [{"role": "system", "content": system_prompt()}]
     for row in history:
         m = {"role": row["role"], "content": row["content"]}
         if row.get("tool_calls"):
@@ -264,7 +280,7 @@ def build_context(history):
 
 
 def main():
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages = [{"role": "system", "content": system_prompt()}]
     print("Agent ready. Type 'exit' to quit.")
     while True:
         user = input("\n> ").strip()
