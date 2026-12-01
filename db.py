@@ -28,6 +28,16 @@ CREATE TABLE IF NOT EXISTS whatsapp_sessions (
     session_id  INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     phone       TEXT NOT NULL
 );
+-- Web pages blocked or flagged by the prompt injection defense (never the page text).
+CREATE TABLE IF NOT EXISTS injection_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at  TEXT NOT NULL,
+    url         TEXT NOT NULL,
+    risk        TEXT NOT NULL,          -- low / medium / high
+    action      TEXT NOT NULL,          -- blocked / neutralized / hidden_stripped / dropped_result
+    reasons     TEXT NOT NULL,          -- JSON list of pattern names
+    source      TEXT NOT NULL           -- fetch_page / web_search
+);
 """
 
 
@@ -115,6 +125,27 @@ def get_session(session_id):
     with _connect() as conn:
         row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
         return dict(row) if row else None
+
+
+# ---------- prompt injection log ----------
+
+def log_injection(url, risk, action, reasons, source):
+    """Record a blocked/flagged page. Only metadata: never page content or secrets."""
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO injection_log (created_at, url, risk, action, reasons, source)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (_now(), str(url)[:500], risk, action, json.dumps(list(reasons)), source),
+        )
+
+
+def list_injection_log(limit=50):
+    """Most recent injection log entries, newest first."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM injection_log ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [dict(r) for r in rows]
 
 
 # ---------- WhatsApp ownership ----------
