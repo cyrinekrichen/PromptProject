@@ -3,9 +3,11 @@
 Nothing is executed: subprocess.run is replaced by a fake.
 Run from the project folder:  python -m unittest discover tests -v
 """
+import io
 import unittest
 from unittest import mock
 
+import assistant
 import tools
 
 
@@ -65,6 +67,24 @@ class OutputTests(unittest.TestCase):
         out = run("Get-ChildItem", stdout="x" * 5000)[0]
         self.assertTrue(out.endswith("...(output truncated)"))
         self.assertLess(len(out), 3100)
+
+
+class ConsoleEncodingTests(unittest.TestCase):
+    """The forced confirmation after /search starts with ⚠, which cp1252 consoles can't encode."""
+
+    def ask(self, safe):
+        out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+        if safe:
+            assistant.make_console_safe(out)
+        with mock.patch("sys.stdout", out), mock.patch("sys.stdin", io.StringIO("y\n")):
+            return tools._console_confirm("⚠ This command was proposed after reading web content.")
+
+    def test_warning_sign_crashes_a_plain_cp1252_console(self):
+        with self.assertRaises(UnicodeEncodeError):
+            self.ask(safe=False)
+
+    def test_console_safe_confirmation_works(self):
+        self.assertTrue(self.ask(safe=True))
 
 
 if __name__ == "__main__":

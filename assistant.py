@@ -1,3 +1,4 @@
+import sys
 import ollama
 from tools import TOOLS, AVAILABLE
 from guard import check_request
@@ -292,7 +293,19 @@ def build_context(history):
     return messages
 
 
+def make_console_safe(stream=None):
+    """Print unsupported characters (e.g. the ⚠ in confirmations) as "?" instead of crashing.
+
+    The Windows console often uses cp1252, which has no ⚠: without this, every
+    forced confirmation after /search raised UnicodeEncodeError.
+    """
+    stream = stream or sys.stdout
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="replace")
+
+
 def main():
+    make_console_safe()
     messages = [{"role": "system", "content": system_prompt()}]
     print("Agent ready. Type 'exit' to quit.")
     while True:
